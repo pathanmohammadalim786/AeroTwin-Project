@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AeroTwin | Aircraft Turbofan Engineering Viewer</title>
+<style>
+  :root { --bg:#07111f; --panel:#101e30; --line:#263b53; --cyan:#47d7e8; --muted:#9bb0c6; --white:#eaf4ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--white); font-family:Inter,Segoe UI,Arial,sans-serif; }
+  #root { min-height:100vh; }
+  .app { min-height:100vh; display:grid; grid-template-rows:68px 1fr 42px; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:0 22px; border-bottom:1px solid var(--line); background:#0b1727; }
+  .brand { display:flex; gap:12px; align-items:center; }
+  .logo { width:38px; height:38px; display:grid; place-items:center; border:1px solid var(--cyan); color:var(--cyan); border-radius:10px; font-weight:800; }
+  h1 { font-size:17px; margin:0; letter-spacing:.08em; }
+  .sub { color:var(--muted); font-size:11px; margin-top:3px; letter-spacing:.12em; }
+  .status { color:#8ce8c0; font-size:12px; border:1px solid #27634e; padding:7px 10px; border-radius:20px; }
+  main { display:grid; grid-template-columns:230px minmax(0,1fr) 245px; min-height:0; }
+  aside { background:var(--panel); padding:18px 15px; border-right:1px solid var(--line); }
+  aside.right { border-right:0; border-left:1px solid var(--line); }
+  .section-title { color:var(--cyan); font-size:11px; letter-spacing:.15em; font-weight:700; margin:0 0 14px; }
+  .part { width:100%; text-align:left; color:var(--white); background:#14263b; border:1px solid #2a4059; border-radius:8px; padding:11px 10px; margin:0 0 8px; cursor:pointer; font-size:12px; }
+  .part:hover,.part.active { border-color:var(--cyan); background:#173449; }
+  .part small { display:block; color:var(--muted); margin-top:4px; }
+  .viewer { position:relative; min-height:540px; overflow:hidden; background:radial-gradient(ellipse at 50% 45%,#142b42 0%,#081421 68%); }
+  #viewport { position:absolute; inset:0; }
+  #viewport canvas { display:block; width:100%; height:100%; }
+  .view-label { position:absolute; top:18px; left:20px; pointer-events:none; }
+  .view-label strong { font-size:13px; letter-spacing:.12em; }
+  .view-label div { color:var(--muted); font-size:11px; margin-top:5px; }
+  .controls { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); display:flex; flex-wrap:wrap; gap:8px; justify-content:center; width:max-content; max-width:95%; }
+  button.control { border:1px solid #35516d; color:var(--white); background:#10243a; padding:9px 12px; border-radius:7px; cursor:pointer; font-size:12px; }
+  button.control:hover { border-color:var(--cyan); }
+  .info-card { background:#14263b; border:1px solid #2a4059; border-radius:9px; padding:12px; margin-bottom:10px; }
+  .info-card b { display:block; font-size:12px; margin-bottom:6px; }
+  .info-card p { color:var(--muted); font-size:11px; line-height:1.5; margin:0; }
+  .metric { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; padding:9px 0; border-bottom:1px solid #263b53; }
+  .metric strong { color:var(--white); font-weight:600; }
+  footer { display:flex; align-items:center; justify-content:space-between; color:var(--muted); font-size:10px; padding:0 18px; border-top:1px solid var(--line); background:#0b1727; }
+  .hint { color:#a9c4d9; font-size:11px; margin-top:16px; line-height:1.5; }
+  @media(max-width:900px) { main { grid-template-columns:190px minmax(0,1fr); } aside.right { display:none; } }
+  @media(max-width:620px) { .app { grid-template-rows:60px 1fr 38px; } main { grid-template-columns:1fr; } aside.left { display:none; } .viewer { min-height:calc(100vh - 98px); } h1 { font-size:13px; } .status { font-size:10px; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.3.1",
+    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+    "three": "https://esm.sh/three@0.160.0",
+    "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const h = React.createElement;
+
+function App() {
+  const mountRef = useRef(null);
+  const engineRef = useRef(null);
+  const [selected, setSelected] = useState("Overview");
+  const [spinning, setSpinning] = useState(true);
+  const [casing, setCasing] = useState(true);
+
+  useEffect(() => {
+    const mount = mountRef.current;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x081421);
+    scene.fog = new THREE.Fog(0x081421, 13, 28);
+
+    const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / mount.clientHeight, 0.1, 100);
+    camera.position.set(8.4, 5.2, 8.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    mount.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 4.5;
+    controls.maxDistance = 20;
+    controls.target.set(0, 0, 0);
+
+    scene.add(new THREE.HemisphereLight(0xb9ddff, 0x182338, 2.0));
+    const key = new THREE.DirectionalLight(0xffffff, 3.0); key.position.set(5,8,7); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x36cde8, 2.2); rim.position.set(-6,2,-5); scene.add(rim);
+    const fill = new THREE.PointLight(0xffa45b, 45, 12); fill.position.set(2.1,0.4,0); scene.add(fill);
+
+    const engine = new THREE.Group(); scene.add(engine);
+    const metal = new THREE.MeshStandardMaterial({color:0x8298ad, metalness:.82, roughness:.28});
+    const darkMetal = new THREE.MeshStandardMaterial({color:0x293b4d, metalness:.75, roughness:.34});
+    const bladeMat = new THREE.MeshStandardMaterial({color:0xb8d4e6, metalness:.88, roughness:.22, side:THREE.DoubleSide});
+    const hotMat = new THREE.MeshStandardMaterial({color:0xd66b32, metalness:.58, roughness:.38, emissive:0x451605});
+    const glowMat = new THREE.MeshStandardMaterial({color:0x31cce0, metalness:.65, roughness:.25, emissive:0x073c48});
+    const casingMat = new THREE.MeshStandardMaterial({color:0x4c7894, metalness:.65, roughness:.3, transparent:true, opacity:.23, side:THREE.DoubleSide});
+
+    function cylinderX(radiusTop, radiusBottom, length, material, x, open=false) {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, length, 64, 1, open), material);
+      mesh.rotation.z = Math.PI/2; mesh.position.x = x; engine.add(mesh); return mesh;
+    }
+    function ringX(radius, tube, x, material) {
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius,tube,12,64),material);
+      mesh.rotation.y = Math.PI/2; mesh.position.x=x; engine.add(mesh); return mesh;
+    }
+    function makeBladeGroup(x, count, radius, length, material, twist=0.25) {
+      const group = new THREE.Group(); group.position.x=x; engine.add(group);
+      const shape = new THREE.Shape();
+      shape.moveTo(.20,-.075);
+      shape.quadraticCurveTo(radius*.45,-.20,radius, -.10);
+      shape.quadraticCurveTo(radius*1.02,.02,radius*.70,.12);
+      shape.quadraticCurveTo(radius*.38,.20,.20,.075);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape,{depth:.055,bevelEnabled:true,bevelSegments:2,steps:1,bevelSize:.018,bevelThickness:.012});
+      geo.translate(0,0,-.0275);
+      for(let i=0;i<count;i++){
+        const blade = new THREE.Mesh(geo,material);
+        blade.rotation.y = Math.PI/2;
+        blade.rotation.x = i*Math.PI*2/count;
+        blade.rotation.z = twist;
+        group.add(blade);
+      }
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(.28,.34,.48,48),darkMetal);
+      hub.rotation.z=Math.PI/2; group.add(hub);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(.32,32,20),metal); cap.scale.set(1,.88,.88); cap.position.x=.22; group.add(cap);
+      return group;
+    }
+
+    // Central shaft and engine core
+    cylinderX(.24,.24,6.1,darkMetal,0);
+    cylinderX(.48,.36,3.5,metal,.25,true);
+    // Front fan and compressor stages
+    const fan = makeBladeGroup(-2.75, 22, 1.18, 1.0, bladeMat, .20);
+    ringX(1.48,.11,-2.75,metal);
+    const compressorGroups=[];
+    [-1.95,-1.48,-1.01,-.54].forEach((x,i)=>{
+      compressorGroups.push(makeBladeGroup(x,18, .88-i*.075, .8, i%2?darkMetal:bladeMat, .28));
+      ringX(1.05-i*.07,.035,x,glowMat);
+    });
+    // Combustion chamber: annular casing and visible flame liner
+    cylinderX(1.08,1.08,1.25,hotMat,.25,true);
+    cylinderX(.82,.82,1.15,darkMetal,.25,true);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      const flame=new THREE.Mesh(new THREE.ConeGeometry(.12,.58,16),new THREE.MeshStandardMaterial({color:0xff9b35,emissive:0x9b3200,emissiveIntensity:1.1}));
+      flame.rotation.z=Math.PI/2; flame.position.set(.25,Math.cos(a)*.72 ,Math.sin(a)*.72 ); engine.add(flame);
+    }
+    // Turbine stages
+    const turbine1=makeBladeGroup(1.35,16,.88,.8,hotMat,.34);
+    const turbine2=makeBladeGroup(2.0,14,.78,.8,bladeMat,.32);
+    ringX(1.05,.07,1.35,hotMat); ringX(.95,.06,2.0,metal);
+    // Exhaust cone/nozzle and tail pipe
+    cylinderX(.72,.48,1.25,darkMetal,2.85,true);
+    cylinderX(.55,.38,1.05,metal,3.75,true);
+    ringX(.73,.08,3.45,glowMat); ringX(.53,.055,4.25,metal);
+    // Outer casing, deliberately transparent so internal stages remain visible
+    const casing = new THREE.Mesh(new THREE.CylinderGeometry(1.62,1.62,6.25,72,1,true),casingMat);
+    casing.rotation.z=Math.PI/2; engine.add(casing);
+    ringX(1.62,.10,-3.05,metal); ringX(1.62,.10,3.05,metal);
+    // Outer structural rails and small pylon details
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI/2;
+      const rail=new THREE.Mesh(new THREE.BoxGeometry(5.7,.075,.075),darkMetal);
+      rail.position.set(0,Math.cos(a)*1.52,Math.sin(a)*1.52); engine.add(rail);
+    }
+    const floorGrid = new THREE.GridHelper(18,36,0x24445c,0x172d42);
+    floorGrid.position.y=-2.15; scene.add(floorGrid);
+
+    engineRef.current = {camera, controls, renderer, scene, engine, fan, turbine1, turbine2, casing};
+    let frame;
+    function animate(){
+      frame=requestAnimationFrame(animate);
+      if(engineRef.current && engineRef.current.spin){
+        fan.rotation.x += .018;
+        compressorGroups.forEach((g,i)=>g.rotation.x += (i%2 ? -.012 : .014));
+        turbine1.rotation.x -= .022; turbine2.rotation.x -= .018;
+      }
+      controls.update();
+      renderer.render(scene,camera);
+    }
+    engineRef.current.spin = true;
+    animate();
+
+    const resize=()=>{
+      if(!mount) return;
+      camera.aspect=mount.clientWidth/mount.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(mount.clientWidth,mount.clientHeight);
+    };
+    const observer=new ResizeObserver(resize); observer.observe(mount);
+    return ()=>{
+      cancelAnimationFrame(frame); observer.disconnect(); controls.dispose();
+      renderer.dispose(); if(renderer.domElement.parentNode===mount) mount.removeChild(renderer.domElement);
+      scene.traverse(o=>{if(o.geometry)o.geometry.dispose();});
+    };
+  }, []);
+
+  useEffect(()=>{ if(engineRef.current) engineRef.current.spin=spinning; },[spinning]);
+  useEffect(()=>{ if(engineRef.current) engineRef.current.casing.visible=casing; },[casing]);
+
+  const zoom=(factor)=>{
+    const e=engineRef.current; if(!e)return;
+    e.camera.position.sub(e.controls.target).multiplyScalar(factor).add(e.controls.target);
+    e.controls.update();
+  };
+  const reset=()=>{
+    const e=engineRef.current; if(!e)return;
+    e.camera.position.set(8.4,5.2,8.8); e.controls.target.set(0,0,0); e.controls.update();
+  };
+  const parts=[
+    ["Overview","Complete turbofan assembly","Fan → compressor → combustor → turbine → exhaust"],
+    ["Front Fan","Large inlet fan rotor","22 curved blades with central spinner"],
+    ["Compressor","Multi-stage compressor rotor","Four axial blade stages"],
+    ["Combustion Chamber","Combustor liner and flame zone","Conceptual hot section with visible flame markers"],
+    ["Turbine Blades","High-temperature turbine stages","Two rotating blade rows"],
+    ["Exhaust Nozzle","Rear exhaust and nozzle","Tapered tail section"],
+    ["Outer Casing","Engine outer shell","Toggle transparent casing visibility"]
+  ];
+  const active=parts.find(p=>p[0]===selected)||parts[0];
+
+  return h("div",{className:"app"},
+    h("header",null,
+      h("div",{className:"brand"},h("div",{className:"logo"},"AT"),h("div",null,h("h1",null,"AEROTWIN ENGINE LAB"),h("div",{className:"sub"},"AIRCRAFT TURBOFAN • INTERACTIVE 3D VIEWER"))),
+      h("div",{className:"status"},"● SYSTEM ONLINE")
+    ),
+    h("main",null,
+      h("aside",{className:"left"},
+        h("div",{className:"section-title"},"ENGINE COMPONENTS"),
+        ...parts.map(p=>h("button",{key:p[0],className:"part"+(selected===p[0]?" active":""),onClick:()=>setSelected(p[0])},p[0],h("small",null,p[1]))),
+        h("div",{className:"hint"},"Drag to orbit • Scroll to zoom • Right-click drag to pan")
+      ),
+      h("section",{className:"viewer"},
+        h("div",{className:"view-label"},h("strong",null,"3D ENGINE ASSEMBLY"),h("div",null,"CUTAWAY CONCEPT • NOT TO SCALE")),
+        h("div",{id:"viewport",ref:mountRef}),
+        h("div",{className:"controls"},
+          h("button",{className:"control",onClick:()=>setSpinning(v=>!v)},spinning?"Ⅱ Pause Rotation":"▶️ Start Rotation"),
+          h("button",{className:"control",onClick:()=>zoom(.82)},"＋ Zoom In"),
+          h("button",{className:"control",onClick:()=>zoom(1.22)},"－ Zoom Out"),
+          h("button",{className:"control",onClick:reset},"↺ Reset View"),
+          h("button",{className:"control",onClick:()=>setCasing(v=>!v)},casing?"Hide Casing":"Show Casing")
+        )
+      ),
+      h("aside",{className:"right"},
+        h("div",{className:"section-title"},"COMPONENT DATA"),
+        h("div",{className:"info-card"},h("b",null,active[0]),h("p",null,active[2])),
+        h("div",{className:"metric"},h("span",null,"Engine type"),h("strong",null,"Turbofan")),
+        h("div",{className:"metric"},h("span",null,"Fan blades"),h("strong",null,"22")),
+        h("div",{className:"metric"},h("span",null,"Compressor rows"),h("strong",null,"4")),
+        h("div",{className:"metric"},h("span",null,"Turbine rows"),h("strong",null,"2")),
+        h("div",{className:"metric"},h("span",null,"Interaction"),h("strong",null,"Orbit + Zoom")),
+        h("div",{className:"hint"},"Educational visualization. Geometry and dimensions are illustrative, not engineering specifications.")
+      )
+    ),
+    h("footer",null,h("span",null,"AEROTWIN • 3D"),h("span",null,"REACT + THREE.JS • BROWSER CDN BUILD"),h("span",null,"CONCEPTUAL MODEL"))
+  );
+}
+createRoot(document.getElementById("root")).render(h(App));
+</script>
+</body>
+</html>
