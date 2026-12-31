@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AeroTwin AI - Week 3 Task 2</title>
+
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#07111f;color:white;font-family:Arial}
+header{background:#12233a;padding:22px;text-align:center;border-bottom:2px solid #168cff}
+header h1{color:#42b4ff;margin-bottom:8px}
+.container{max-width:1200px;margin:auto;padding:20px}
+.panel,.card{background:#142943;padding:20px;border-radius:12px;margin-bottom:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:15px;margin:20px 0}
+.card h3{color:#a9bfd8;font-size:14px}
+.card h2{color:#42b4ff;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+button{background:#168cff;color:white;border:0;padding:12px 20px;border-radius:7px;margin:8px 5px 0 0;cursor:pointer}
+button:hover{background:#0870ca}
+#engine{height:350px;width:100%;background:#091728;border-radius:10px;overflow:hidden}
+.reference{width:100%;max-height:420px;object-fit:contain;background:#091728;border-radius:10px;margin-top:15px}
+.heatmap{height:160px;margin-top:15px;border-radius:8px;background:linear-gradient(90deg,blue,cyan,lime,yellow,red)}
+input{width:100%;margin:15px 0}
+.status{color:#36e6a0}
+footer{text-align:center;padding:25px;color:#9db5d8}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>✈️ AeroTwin AI Dashboard</h1>
+<p>Aircraft Jet Engine Thermal Monitoring System</p>
+</header>
+
+<div id="root"></div>
+
+<script type="text/babel">
+
+const {useState,useEffect,useRef}=React;
+
+function App(){
+
+const [temp,setTemp]=useState(85);
+const [running,setRunning]=useState(false);
+const [seconds,setSeconds]=useState(0);
+const [history,setHistory]=useState([85]);
+
+const engineRef=useRef(null);
+const chartRef=useRef(null);
+
+useEffect(()=>{
+if(!running)return;
+
+const timer=setInterval(()=>{
+setSeconds(s=>s+1);
+setTemp(t=>{
+const next=Math.max(20,Math.min(150,t+(Math.random()*4-2)));
+setHistory(h=>[...h.slice(-29),next]);
+return next;
+});
+},1000);
+
+return()=>clearInterval(timer);
+},[running]);
+
+// THREE JS 3D ENGINE
+useEffect(()=>{
+
+const el=engineRef.current;
+if(!el)return;
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x091728);
+
+const camera=new THREE.PerspectiveCamera(
+55,el.clientWidth/el.clientHeight,0.1,100
+);
+camera.position.set(5,3,7);
+camera.lookAt(0,0,0);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.setSize(el.clientWidth,el.clientHeight);
+el.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff,1.5));
+
+const light=new THREE.PointLight(0x39aaff,3);
+light.position.set(4,5,5);
+scene.add(light);
+
+const engine=new THREE.Group();
+
+// Outer engine casing
+const casing=new THREE.Mesh(
+new THREE.CylinderGeometry(1.55,1.55,4,48,1,true),
+new THREE.MeshStandardMaterial({
+color:0x8296aa,metalness:0.8,
+roughness:0.3,side:THREE.DoubleSide
+})
+);
+casing.rotation.z=Math.PI/2;
+engine.add(casing);
+
+// Turbine stages
+for(let stage=0;stage<4;stage++){
+
+const rotor=new THREE.Group();
+rotor.position.x=-1.4+stage*0.9;
+
+const ring=new THREE.Mesh(
+new THREE.CylinderGeometry(0.85,0.85,0.12,40),
+new THREE.MeshStandardMaterial({
+color:stage%2?0x718da9:0xadbcc9,
+metalness:0.9,roughness:0.25
+})
+);
+ring.rotation.z=Math.PI/2;
+rotor.add(ring);
+
+for(let i=0;i<16;i++){
+
+const blade=new THREE.Mesh(
+new THREE.BoxGeometry(0.12,0.85,0.22),
+new THREE.MeshStandardMaterial({
+color:stage%2?0x35aaff:0xc6d2df,
+metalness:0.8,roughness:0.25
+})
+);
+
+blade.position.set(
+0,
+Math.sin(i*Math.PI/8)*0.65,
+Math.cos(i*Math.PI/8)*0.65
+);
+
+blade.rotation.x=i*Math.PI/8;
+rotor.add(blade);
+}
+
+engine.add(rotor);
+}
+
+const center=new THREE.Mesh(
+new THREE.CylinderGeometry(0.15,0.5,4,32),
+new THREE.MeshStandardMaterial({
+color:0xb6c6d5,metalness:0.9
+})
+);
+center.rotation.z=Math.PI/2;
+engine.add(center);
+
+scene.add(engine);
+
+let frame;
+let dragging=false;
+let lastX=0;
+
+function animate(){
+frame=requestAnimationFrame(animate);
+
+if(running)engine.rotation.x+=0.015;
+
+renderer.render(scene,camera);
+}
+animate();
+
+function down(e){
+dragging=true;
+lastX=e.clientX;
+}
+function move(e){
+if(!dragging)return;
+engine.rotation.y+=(e.clientX-lastX)*0.01;
+lastX=e.clientX;
+}
+function up(){dragging=false;}
+
+el.addEventListener("pointerdown",down);
+window.addEventListener("pointermove",move);
+window.addEventListener("pointerup",up);
+
+const resize=()=>{
+if(!el.clientWidth)return;
+camera.aspect=el.clientWidth/el.clientHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(el.clientWidth,el.clientHeight);
+};
+window.addEventListener("resize",resize);
+
+return()=>{
+cancelAnimationFrame(frame);
+el.removeEventListener("pointerdown",down);
+window.removeEventListener("pointermove",move);
+window.removeEventListener("pointerup",up);
+window.removeEventListener("resize",resize);
+renderer.dispose();
+if(el.contains(renderer.domElement))
+el.removeChild(renderer.domElement);
+};
+
+},[running]);
+
+// PERFORMANCE CHART
+useEffect(()=>{
+
+const canvas=chartRef.current;
+if(!canvas)return;
+
+const chart=new Chart(canvas,{
+type:"line",
+data:{
+labels:history.map((_,i)=>i+1),
+datasets:[{
+label:"Engine Temperature °C",
+data:history,
+borderColor:"#42b4ff",
+backgroundColor:"rgba(66,180,255,0.15)",
+fill:true,
+tension:0.3
+}]
+},
+options:{
+responsive:true,
+animation:false,
+plugins:{
+legend:{labels:{color:"white"}}
+},
+scales:{
+x:{ticks:{color:"white"}},
+y:{ticks:{color:"white"}}
+}
+}
+});
+
+return()=>chart.destroy();
+
+},[history]);
+
+function reset(){
+setRunning(false);
+setSeconds(0);
+setTemp(85);
+setHistory([85]);
+}
+
+return <div className="container">
+
+<div className="cards">
+
+<div className="card">
+<h3>Engine Temperature</h3>
+<h2>{temp.toFixed(1)} °C</h2>
+</div>
+
+<div className="card">
+<h3>Engine Status</h3>
+<h2 className="status">{running?"RUNNING":"STANDBY"}</h2>
+</div>
+
+<div className="card">
+<h3>Simulation Time</h3>
+<h2>{seconds} Sec</h2>
+</div>
+
+<div className="card">
+<h3>AI Prediction</h3>
+<h2>Demo Mode</h2>
+</div>
+
+</div>
+
+<div className="panel">
+<h2>PW GTF Geared Turbofan Engine - Reference Image</h2>
+
+<img
+className="reference"
+src="./jet-engine-reference.jpg"
+alt="PW GTF Turbofan Engine Cutaway"
+onError={e=>e.currentTarget.alt="Place jet-engine-reference.jpg beside index.html"}
+/>
+
+<p>Reference image for AeroTwin engine visualization.</p>
+</div>
+
+<div className="panel">
+<h2>Interactive 3D Jet Engine - Three.js</h2>
+<p>Drag the engine to rotate. Start simulation to animate.</p>
+<div id="engine" ref={engineRef}></div>
+
+<button onClick={()=>setRunning(!running)}>
+{running?"Stop Simulation":"Start Simulation"}
+</button>
+
+<button onClick={reset}>Reset Simulation</button>
+</div>
+
+<div className="grid">
+
+<div className="panel">
+<h2>Temperature Heatmap</h2>
+<div className="heatmap"></div>
+<p>Illustrative thermal distribution</p>
+</div>
+
+<div className="panel">
+<h2>Temperature Monitoring</h2>
+<input
+type="range"
+min="20"
+max="150"
+value={temp}
+onChange={e=>setTemp(Number(e.target.value))}
+/>
+<p>Current Temperature: {temp} °C</p>
+</div>
+
+</div>
+
+<div className="panel">
+<h2>10-Second Time-Series Playback</h2>
+<p>Elapsed Time: {seconds} seconds</p>
+<canvas ref={chartRef}></canvas>
+</div>
+
+<footer>
+AeroTwin AI/ML Project | Week 3 Task 2
+</footer>
+
+</div>;
+
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+
+</script>
+</body>
+</html>
